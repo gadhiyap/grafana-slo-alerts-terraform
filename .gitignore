@@ -6,3 +6,4 @@
 crash.log
 .DS_Store
 __pycache__/
+terraform/tests/rules.json

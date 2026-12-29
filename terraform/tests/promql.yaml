@@ -1,0 +1,66 @@
+# Run with tests/promql.sh. It writes rules.json from the module's own queries.
+rule_files: [rules.json]
+evaluation_interval: 15s
+
+tests:
+  - name: healthy, and no 5xx series exists yet
+    interval: 15s
+    input_series:
+      - series: http_requests_total{service="demo-shop", code="200"}
+        values: 0+150x80
+    promql_expr_test:
+      - { expr: error_ratio_5m, eval_time: 15m, exp_samples: [{ labels: error_ratio_5m, value: 0 }] }
+      - { expr: metrics_missing, eval_time: 15m, exp_samples: [{ labels: metrics_missing, value: 0 }] }
+
+  - name: half of the requests fail
+    interval: 15s
+    input_series:
+      - series: http_requests_total{service="demo-shop", code="200"}
+        values: 0+75x80
+      - series: http_requests_total{service="demo-shop", code="500"}
+        values: 0+75x80
+    promql_expr_test:
+      - { expr: error_ratio_5m, eval_time: 15m, exp_samples: [{ labels: error_ratio_5m, value: 0.5 }] }
+      - { expr: error_ratio_1h, eval_time: 15m, exp_samples: [{ labels: error_ratio_1h, value: 0.5 }] }
+
+  - name: no traffic is not an error, and not missing
+    interval: 15s
+    input_series:
+      - series: http_requests_total{service="demo-shop", code="200"}
+        values: 1000+0x80
+      - series: http_requests_total{service="demo-shop", code="500"}
+        values: 5+0x80
+    promql_expr_test:
+      - { expr: error_ratio_5m, eval_time: 15m, exp_samples: [{ labels: error_ratio_5m, value: 0 }] }
+      - { expr: metrics_missing, eval_time: 15m, exp_samples: [{ labels: metrics_missing, value: 0 }] }
+
+  - name: fails, dies after 10 minutes, comes back after 20
+    interval: 15s
+    input_series:
+      - series: http_requests_total{service="demo-shop", code="200"}
+        values: 0+75x40 _x40 0+150x40
+      - series: http_requests_total{service="demo-shop", code="500"}
+        values: 0+75x40 _x40 0+0x40
+    promql_expr_test:
+      - { expr: metrics_missing, eval_time: 14m, exp_samples: [{ labels: metrics_missing, value: 0 }] }
+      - { expr: metrics_missing, eval_time: 15m, exp_samples: [{ labels: metrics_missing, value: 1 }] }
+      - { expr: error_ratio_5m, eval_time: 15m, exp_samples: [] }
+      - { expr: metrics_missing, eval_time: 21m, exp_samples: [{ labels: metrics_missing, value: 0 }] }
+
+  - name: never reported, for example a typo in total_query
+    interval: 15s
+    input_series:
+      - series: http_requests_total{service="other", code="200"}
+        values: 0+150x80
+    promql_expr_test:
+      - { expr: metrics_missing, eval_time: 15m, exp_samples: [{ labels: metrics_missing, value: 1 }] }
+
+  - name: known limit, one of two instances dies and nothing fires
+    interval: 15s
+    input_series:
+      - series: http_requests_total{service="demo-shop", code="200", instance="a"}
+        values: 0+150x80
+      - series: http_requests_total{service="demo-shop", code="200", instance="b"}
+        values: 0+150x20
+    promql_expr_test:
+      - { expr: metrics_missing, eval_time: 15m, exp_samples: [{ labels: metrics_missing, value: 0 }] }
