@@ -1,0 +1,48 @@
+name: grafana-slo-alerts
+
+services:
+  grafana:
+    image: grafana/otel-lgtm:0.44.0
+    environment:
+      PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=30d
+    ports:
+      # Local only: this image lets anyone in as admin.
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - grafana-data:/data
+
+  demo:
+    image: python:3.14-alpine
+    command: python -u /app/app.py
+    environment:
+      SERVICE_NAME: demo-shop
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./demo:/app:ro
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:8080/healthz
+      interval: 5s
+
+  load:
+    image: python:3.14-alpine
+    command: python -u /app/load.py
+    environment:
+      TARGET_URL: http://demo:8080/checkout
+      REQUESTS_PER_SECOND: "10"
+    volumes:
+      - ./demo:/app:ro
+    depends_on:
+      demo:
+        condition: service_healthy
+
+  webhook:
+    image: python:3.14-alpine
+    command: python -u /app/webhook.py
+    volumes:
+      - ./demo:/app:ro
+
+volumes:
+  grafana-data:
