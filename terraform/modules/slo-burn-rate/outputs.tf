@@ -8,6 +8,11 @@ output "error_ratio_query" {
   value       = local.error_ratio
 }
 
+output "metrics_missing_query" {
+  description = "PromQL that returns 1 when the service has stopped reporting, otherwise 0."
+  value       = local.metrics_missing
+}
+
 output "burn_rates" {
   description = "Windows, burn rate and severity of each alert."
   value       = local.burn_rates

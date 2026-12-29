@@ -12,8 +12,12 @@ locals {
   thresholds = { for name, rate in local.burn_rates : name => tonumber(format("%.6g", rate.factor * local.error_budget)) }
 
   # "or vector(0)": no error series yet counts as 0 errors.
-  # "> 0": no traffic gives no data. Without it 0/0 is NaN, which Grafana treats as firing.
-  error_ratio = "((${var.error_query}) or vector(0)) / ((${var.total_query}) > 0)"
+  # "clamp_min": no traffic gives 0. Without it 0/0 is NaN, which Grafana treats as firing.
+  # So the ratio has no data only when the service has stopped reporting.
+  error_ratio = "((${var.error_query}) or vector(0)) / clamp_min((${var.total_query}), 1e-9)"
+
+  # 1 when total_query returns nothing, 0 when it returns anything, even no traffic.
+  metrics_missing = "absent(${replace(var.total_query, "$window", "5m")}) or vector(0)"
 
   evaluation_seconds = { page = 60, ticket = 300 }
 }
@@ -32,7 +36,7 @@ resource "grafana_rule_group" "burn_rate" {
       name           = "${var.service} ${rule.key} error budget burn"
       condition      = "C"
       for            = "0s"
-      no_data_state  = "OK"
+      no_data_state  = "KeepLast" # A firing alert must not resolve because the service died.
       exec_err_state = "Error"
 
       labels = merge(var.labels, {
@@ -83,6 +87,64 @@ resource "grafana_rule_group" "burn_rate" {
           expression = "$A > ${local.thresholds[rule.key]} && $B > ${local.thresholds[rule.key]}"
         })
       }
+    }
+  }
+}
+
+resource "grafana_rule_group" "metrics_missing" {
+  name             = "${var.service} SLO metrics"
+  folder_uid       = var.folder_uid
+  interval_seconds = 60
+
+  rule {
+    name           = "${var.service} metrics missing"
+    condition      = "C"
+    for            = "2m" # After a Prometheus restart, rate() needs two scrapes before it has data.
+    no_data_state  = "Alerting"
+    exec_err_state = "Error"
+
+    labels = merge(var.labels, {
+      service  = var.service
+      severity = "page"
+    })
+
+    annotations = merge(var.annotations, {
+      summary     = "${var.service} has stopped reporting metrics"
+      description = "No request metrics for at least 5 minutes. The service or its scrape is down, and the burn-rate alerts cannot see it until the metrics are back."
+      runbook_url = var.runbook_url
+    })
+
+    data {
+      ref_id         = "A"
+      datasource_uid = var.datasource_uid
+
+      relative_time_range {
+        from = 600
+        to   = 0
+      }
+
+      model = jsonencode({
+        refId   = "A"
+        expr    = local.metrics_missing
+        instant = true
+        range   = false
+      })
+    }
+
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+
+      model = jsonencode({
+        refId      = "C"
+        type       = "math"
+        expression = "$A > 0"
+      })
     }
   }
 }
