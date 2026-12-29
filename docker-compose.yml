@@ -3,8 +3,6 @@ name: grafana-slo-alerts
 services:
   grafana:
     image: grafana/otel-lgtm:0.44.0
-    environment:
-      PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=30d
     ports:
       # Local only: this image lets anyone in as admin.
       - "127.0.0.1:3000:3000"

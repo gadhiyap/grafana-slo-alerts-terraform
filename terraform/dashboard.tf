@@ -27,14 +27,14 @@ resource "grafana_apps_dashboard_dashboard_v1beta1" "slo" {
         {
           id          = 1
           type        = "stat"
-          title       = "Error budget left (30 days)"
-          description = "1 minus errors spent, as a share of the budget. Below 0% means the SLO is missed."
+          title       = "30-day budget spent in the last hour"
+          description = "Assumes steady traffic. The fast alert fires at 2%."
           datasource  = local.prometheus
-          gridPos     = { x = 0, y = 0, w = 6, h = 8 }
+          gridPos     = { x = 0, y = 0, w = 9, h = 8 }
           targets = [{
             refId   = "A"
             instant = true
-            expr    = "1 - (${replace(local.error_ratio, "$window", "30d")}) / ${local.budget}"
+            expr    = "(${replace(local.error_ratio, "$window", "1h")}) / ${local.budget} / (30 * 24)"
           }]
           fieldConfig = {
             defaults = {
@@ -43,9 +43,8 @@ resource "grafana_apps_dashboard_dashboard_v1beta1" "slo" {
               thresholds = {
                 mode = "absolute"
                 steps = [
-                  { color = "red", value = null },
-                  { color = "orange", value = 0 },
-                  { color = "green", value = 0.5 },
+                  { color = "green", value = null },
+                  { color = "red", value = 0.02 },
                 ]
               }
             }
@@ -57,7 +56,8 @@ resource "grafana_apps_dashboard_dashboard_v1beta1" "slo" {
           title       = "Burn rate by window"
           description = "1x spends the whole budget in exactly 30 days. An alert fires when both of its windows are above its line."
           datasource  = local.prometheus
-          gridPos     = { x = 6, y = 0, w = 18, h = 8 }
+          gridPos     = { x = 9, y = 0, w = 15, h = 8 }
+          interval    = "15s"
           targets = [for window in local.windows : {
             refId        = "W${window}"
             legendFormat = window
@@ -84,7 +84,7 @@ resource "grafana_apps_dashboard_dashboard_v1beta1" "slo" {
           id         = 3
           type       = "alertlist"
           title      = "Alerts"
-          gridPos    = { x = 0, y = 8, w = 6, h = 8 }
+          gridPos    = { x = 0, y = 8, w = 9, h = 8 }
           datasource = null
           options = {
             viewMode    = "list"
@@ -100,7 +100,8 @@ resource "grafana_apps_dashboard_dashboard_v1beta1" "slo" {
           type       = "timeseries"
           title      = "Requests per second by status code"
           datasource = local.prometheus
-          gridPos    = { x = 6, y = 8, w = 18, h = 8 }
+          gridPos    = { x = 9, y = 8, w = 15, h = 8 }
+          interval   = "15s"
           targets = [{
             refId        = "A"
             legendFormat = "{{code}}"
@@ -112,6 +113,10 @@ resource "grafana_apps_dashboard_dashboard_v1beta1" "slo" {
               min    = 0
               custom = { fillOpacity = 20, stacking = { mode = "normal" } }
             }
+            overrides = [for code, color in { "200" = "green", "500" = "red" } : {
+              matcher    = { id = "byName", options = code }
+              properties = [{ id = "color", value = { mode = "fixed", fixedColor = color } }]
+            }]
           }
         },
       ]

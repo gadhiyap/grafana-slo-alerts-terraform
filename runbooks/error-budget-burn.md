@@ -30,5 +30,5 @@ curl -X POST 'http://localhost:8080/fail?rate=0'
 ## After
 
 - The page resolves on its own once the short window drops below the line. For the fast alert that takes about 5 minutes.
-- Check **Error budget left**. If most of it is gone, slow down risky releases until it recovers.
+- Work out how much of the 30-day budget the incident spent. If most of it is gone, slow down risky releases until it recovers.
 - If the alert fired and users noticed nothing, review the SLO target before you touch the alert.
