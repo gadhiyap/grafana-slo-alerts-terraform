@@ -11,8 +11,9 @@ locals {
 
   thresholds = { for name, rate in local.burn_rates : name => tonumber(format("%.6g", rate.factor * local.error_budget)) }
 
-  # "or vector(0)" keeps the ratio alive when no error series exists yet.
-  error_ratio = "((${var.error_query}) or vector(0)) / (${var.total_query})"
+  # "or vector(0)": no error series yet counts as 0 errors.
+  # "> 0": no traffic gives no data. Without it 0/0 is NaN, which Grafana treats as firing.
+  error_ratio = "((${var.error_query}) or vector(0)) / ((${var.total_query}) > 0)"
 
   evaluation_seconds = { page = 60, ticket = 300 }
 }
